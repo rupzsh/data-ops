@@ -1,6 +1,6 @@
-# Data Ops by [@rupzsh](https://x.com/rupzsh)
+# Data Ops
 
-[Play Data Ops](https://rupzsh.dev/data-ops) · [Watch the first repair](gameplay.mp4) · [Contribute](CONTRIBUTING.md) · [Roadmap](ROADMAP.md)
+[Play Data Ops](https://rupzsh.dev/data-ops) · [Watch the first repair]([gameplay.mp4](https://x.com/rupzsh/status/2132101776098918780)) · [Contribute](CONTRIBUTING.md) · [Roadmap](ROADMAP.md)
 
 ![The entrance to Hall 01](preview.jpg)
 
