@@ -1,0 +1,1112 @@
+import { form, workOrder } from './orders'
+import { unit } from './components'
+import { room, nameOf } from './room'
+import { incidents } from './incidents'
+const ui = document.querySelector('#ui'),
+  params = new URLSearchParams(location.search)
+const glyphs = {
+  logo: 'M3 6L12 2 21 6 12 10Z M3 12L12 16 21 12 M3 18L12 22 21 18',
+  arrow: 'M3 12H21 M14 5L21 12 14 19',
+  close: 'M6 6L18 18 M6 18L18 6',
+  book: 'M12 6Q6 3 2 5V19Q7 17 12 20Q17 17 22 19V5Q17 3 12 6V20',
+  sound: 'M3 9H7L12 5V19L7 15H3Z M16 8Q20 12 16 16 M19 5Q26 12 19 19',
+  mute: 'M3 9H7L12 5V19L7 15H3Z M16 9L22 15 M22 9L16 15',
+  expand: 'M3 9V3H9 M15 3H21V9 M21 15V21H15 M9 21H3V15',
+  pause: 'M8 5V19 M16 5V19',
+  map: 'M2 6L8 3 16 6 22 3V18L16 21 8 18 2 21Z M8 3V18 M16 6V21',
+  hint: 'M9 21H15 M9 17C9 13 5 13 5 9A7 7 0 1 1 19 9C19 13 15 13 15 17Z',
+  check: 'M4 12L10 18 21 6',
+  go: 'M3 11L21 3 13 21 11 13Z',
+  left: 'M20 12H4M10 6L4 12 10 18',
+}
+const icon = (id) =>
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' +
+  glyphs[id] +
+  '"/></svg>'
+const btn = (a, label, cls = '', title = '') =>
+  '<button data-a="' +
+  a +
+  '" class="' +
+  cls +
+  '" ' +
+  (title ? 'title="' + title + '" aria-label="' + title + '"' : '') +
+  '>' +
+  label +
+  '</button>'
+const ib = (id, title, a = id) => btn(a, icon(id), 'icon', title)
+const two = (n) => String(n).padStart(2, '0')
+const line = '<div class="rule"></div>'
+const row = (a, b, cls = '') =>
+  '<div class="between ' + cls + '">' + a + b + '</div>'
+const key = (k) => '<kbd>' + k + '</kbd>'
+const tag = (t) => '<div class="eyebrow">' + t + '</div>'
+let world
+try {
+  world = room()
+} catch (err) {
+  ui.innerHTML =
+    '<div class="full center"><article><h2>WebGL 2 required</h2><p>Enable hardware acceleration in your browser and reopen Data Ops.</p></article></div>'
+  throw err
+}
+const { camera, renderer } = world,
+  canvas = renderer.domElement
+const fresh = () => ({
+  stage: 0,
+  reads: [],
+  hints: 0,
+  errors: 0,
+  secs: 0,
+  log: [],
+  begun: false,
+})
+const newGame = (run = 0) => ({ run, history: [], state: fresh() })
+let sensitivity = 1,
+  looking = false,
+  ctrlTap = false,
+  softLook = false,
+  lockPending = false
+let lowPower = world.software,
+  game = newGame(),
+  sound = true,
+  scale = world.software ? 1 : Math.min(devicePixelRatio, 2),
+  showFPS = false,
+  storage = true
+try {
+  let saved = JSON.parse(localStorage.getItem('coldAisle.1'))
+  if (saved) {
+    sensitivity = saved.sensitivity ?? 1
+    game = saved.game
+    sound = saved.sound
+    scale = saved.scale
+    showFPS = saved.showFPS
+    lowPower = saved.lowPower ?? lowPower
+  }
+} catch {
+  storage = false
+}
+function save() {
+  try {
+    localStorage.setItem(
+      'coldAisle.1',
+      JSON.stringify({ game, sound, scale, showFPS, lowPower, sensitivity }),
+    )
+  } catch {
+    storage = false
+  }
+}
+let cases = incidents(game.run)
+const cur = () => cases[game.history.length],
+  state = () => game.state
+let mode = 'home',
+  popup = '',
+  view = -1,
+  hintOpen = false,
+  err = '',
+  rack = -1,
+  trip = null,
+  drag = null,
+  keys = {},
+  elapsed = 0,
+  last = 0,
+  lastFrame = -1,
+  dirty = true,
+  offset = 0.14,
+  frames = 0,
+  ft = 0,
+  fps = 0
+const home = { x: 0, y: 1.49, z: 4.64, pitch: -0.106, yaw: 0 }
+let pos = { ...home }
+let currentScale = scale
+function resize() {
+  currentScale = scale
+  world.resize(scale)
+  if (mode === 'rack') offset = innerWidth > 780 ? -0.24 : 0
+  dirty = true
+}
+resize()
+addEventListener('resize', resize)
+let audio, gain
+function audioOn() {
+  if (!sound || !window.AudioContext) return
+  if (audio) {
+    audio.resume()
+    gain.gain.value = 0.42
+    return
+  }
+  audio = new AudioContext()
+  gain = audio.createGain()
+  gain.gain.value = 0.42
+  gain.connect(audio.destination)
+  const buffer = audio.createBuffer(1, audio.sampleRate * 3, audio.sampleRate),
+    samples = buffer.getChannelData(0)
+  for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1
+  const source = audio.createBufferSource()
+  source.buffer = buffer
+  source.loop = true
+  let filter = audio.createBiquadFilter()
+  filter.frequency.value = 650
+  let level = audio.createGain()
+  level.gain.value = 0.22
+  source.connect(filter).connect(level).connect(gain)
+  source.start()
+  for (let f of [56, 112, 168.6, 339]) {
+    let o = audio.createOscillator(),
+      v = audio.createGain()
+    o.frequency.value = f
+    v.gain.value = 0.025
+    o.connect(v).connect(gain)
+    o.start()
+  }
+}
+function beep(f = 660, d = 0.075, vol = 0.065) {
+  if (!audio || !sound) return
+  let o = audio.createOscillator(),
+    v = audio.createGain()
+  o.frequency.value = f
+  v.gain.setValueAtTime(vol, audio.currentTime)
+  v.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + d)
+  o.connect(v).connect(gain)
+  o.start()
+  o.stop(audio.currentTime + d)
+}
+const tools = () =>
+  '<div class="tools">' +
+  ib(sound ? 'sound' : 'mute', sound ? 'Mute audio' : 'Enable audio', 'audio') +
+  (document.fullscreenEnabled ? ib('expand', 'Toggle fullscreen') : '') +
+  '</div>'
+function intro() {
+  let count = game.history.length,
+    started = state().begun
+  return (
+    '<div class="full intro"><div class="bar"><div class="brand">' +
+    icon('logo') +
+    'DATA OPS <small>HALL 01</small></div>' +
+    tools() +
+    '</div><section class="title">' +
+    tag('Data center simulator') +
+    '<h1>DATA<br><span>OPS</span></h1><div class="byline">by <a href="https://x.com/rupzsh" target="_blank" rel="noopener noreferrer">@rupzsh</a><a class="follow" href="https://x.com/rupzsh" target="_blank" rel="noopener noreferrer">Follow on X ↗</a></div><p>' +
+    (count === 6
+      ? 'Shift complete. Review your incident reports.'
+      : started
+        ? 'Incident ' + two(count + 1) + ' of 06 &nbsp; / &nbsp; ' + cur().title
+        : 'Six incidents. One night shift. Keep the data center online.') +
+    '</p><div class="launch">' +
+    btn(
+      'start',
+      (count === 6
+        ? 'Shift report'
+        : started
+          ? 'Resume shift'
+          : 'Start shift') + icon('arrow'),
+      'primary',
+    ) +
+    btn('guide', icon('book') + 'Field guide', 'ghost') +
+    '</div></section><footer class="foot"><small><i class="dot"></i>HALL 01 &nbsp; / &nbsp; NIGHT SHIFT</small><div class="row"><small>' +
+    (storage ? 'LOCAL SIMULATION' : 'SESSION ONLY') +
+    '</small><i class="stripes"></i></div></footer></div>'
+  )
+}
+function hud() {
+  let c = cur()
+  return (
+    '<div class="full hud"><article class="ticket">' +
+    row(
+      tag('Incident ' + two(game.history.length + 1) + ' / 06'),
+      '<span class="tag">' + c.priority + '</span>',
+    ) +
+    '<h2>' +
+    c.title +
+    '</h2><p>' +
+    c.brief +
+    '</p>' +
+    line +
+    row(
+      '<strong>Rack ' + nameOf(c.rack) + '</strong>',
+      '<small>' + c.system + ' · ' + c.unit + '</small>',
+    ) +
+    btn(
+      'navigate',
+      trip
+        ? 'Walking to ' + nameOf(c.rack) + '…'
+        : icon('go') + 'Go to rack ' + nameOf(c.rack) + icon('arrow'),
+      'primary',
+    ) +
+    '</article><div class="tools right"><div class="mono"><i class="dot"></i>HALL 01 &nbsp; <span id="timer">00:00</span></div>' +
+    ib('pause', 'Pause shift') +
+    '</div><i class="reticle"></i><div id="prompt" class="prompt" hidden></div><div class="dock"><span>' +
+    key('WASD') +
+    ' Move</span><span>' +
+    key('Ctrl') +
+    ' <b id="lookState">Mouse-look</b></span><span>' +
+    key('E') +
+    ' Inspect</span>' +
+    btn('map', key('M') + 'Map') +
+    btn('hint', key('H') + 'Hint') +
+    '</div><div class="touch"><i></i><button data-key="w">↑</button><i></i><button data-key="a">←</button><button data-key="s">↓</button><button data-key="d">→</button></div></div>'
+  )
+}
+function consolePanel() {
+  let c = cur(),
+    s = state(),
+    step = s.stage
+  let shell = row(
+    tag(
+      'Rack ' +
+        nameOf(rack) +
+        ' &nbsp; / &nbsp; ' +
+        (rack === c.rack ? c.unit : 'Inventory'),
+    ),
+    ib('close', 'Back to aisle', 'back'),
+  )
+  if (c.rack !== rack)
+    return (
+      '<article class="console">' +
+      shell +
+      '<h2>Rack healthy</h2><pre>Inlet  ' +
+      (20 + (rack % 4)) +
+      ' °C    •    Link up\nPower redundant    •    No active alarms</pre><p>The incident is at rack ' +
+      nameOf(c.rack) +
+      '. Look for the amber light.</p>' +
+      line +
+      btn('navigate', 'Go to affected rack ' + icon('arrow'), 'primary') +
+      '</article>'
+    )
+  let ready = c.need.every((i) => s.reads.includes(i))
+  let body =
+    shell +
+    '<h2>' +
+    c.title +
+    '</h2><p>' +
+    c.brief +
+    '</p>' +
+    row(
+      '<small>' + c.host + ' &nbsp; / &nbsp; ' + c.metric + '</small>',
+      '<strong>' + c.values[step] + '</strong>',
+      'meter',
+    )
+  body +=
+    '<div class="progress">' +
+    c.steps
+      .map(
+        (v, i) =>
+          '<i class="' +
+          (i < step ? 'past' : i === step ? 'now' : '') +
+          '"></i>',
+      )
+      .join('') +
+    '</div>' +
+    tag('Step ' + (step + 1) + ' of ' + c.steps.length) +
+    '<h3>' +
+    c.steps[step] +
+    '</h3>'
+  if (!step) {
+    body +=
+      '<div class="checks">' +
+      c.checks
+        .map(([a], i) =>
+          btn(
+            'read' + i,
+            (s.reads.includes(i) ? '✓ ' : '') + a,
+            (view === i ? 'on ' : '') + (s.reads.includes(i) ? 'read' : ''),
+          ),
+        )
+        .join('') +
+      '</div><pre>' +
+      (view < 0
+        ? 'Run diagnostics above. Compare the readings before selecting a component.'
+        : c.checks[view][1]) +
+      '</pre><small>' +
+      (ready
+        ? 'Select a component on the service panel.'
+        : 'EVIDENCE &nbsp; ' +
+          c.need.filter((i) => s.reads.includes(i)).length +
+          ' / ' +
+          c.need.length +
+          ' REQUIRED') +
+      '</small>'
+  } else {
+    let o = workOrder(game.history.length, c, game.run)
+    let a = c.actions[step - 1],
+      order = a.map((_, i) => i),
+      at = (game.history.length + step + game.run) % a.length
+    order.unshift(...order.splice(a.length - at))
+    body +=
+      '<div class="result">' +
+      s.log.at(-1) +
+      '</div>' +
+      (step === o.step
+        ? form(o, btn, icon)
+        : '<div class="list">' +
+          order
+            .map((i) => btn('act' + i, a[i][0] + icon('arrow'), 'action'))
+            .join('') +
+          '</div>')
+  }
+  body += unit(c, game.history.length, s, ready)
+  if (err) body += '<div role="alert" class="note error">' + err + '</div>'
+  if (hintOpen)
+    body +=
+      '<div class="note"><b>Hint ' +
+      s.hints +
+      '/3</b> &nbsp; ' +
+      c.hints[s.hints - 1] +
+      '</div>'
+  body +=
+    '<div class="tools">' +
+    btn(
+      'hint',
+      icon('hint') +
+        (hintOpen && s.hints === 3
+          ? 'Hide hint'
+          : hintOpen
+            ? 'Next hint'
+            : s.hints
+              ? 'Show hint'
+              : 'Hint'),
+    ) +
+    btn('log', icon('book') + 'Log') +
+    btn('back', icon('left') + 'Aisle') +
+    '</div>'
+  return '<article class="console">' + body + '</article>'
+}
+const clock = (n) => two(Math.floor(n / 60)) + ':' + two(Math.floor(n % 60))
+function report() {
+  let n = game.history.length,
+    c = cases[n - 1],
+    s = game.history[n - 1]
+  return (
+    '<div class="full center"><article class="report">' +
+    tag('Incident ' + two(n) + ' / 06 &nbsp; • &nbsp; Resolved') +
+    '<h2>' +
+    c.title +
+    '</h2><pre>' +
+    c.success +
+    '</pre>' +
+    stats(s) +
+    '<strong>Field notes</strong><p>' +
+    c.lesson +
+    '</p>' +
+    btn(
+      'next',
+      (n === 6 ? 'View shift report' : 'Next · ' + cur().title) + icon('arrow'),
+      'primary',
+    ) +
+    '</article></div>'
+  )
+}
+function stats(s) {
+  return (
+    '<div class="score">' +
+    [
+      [s.score, 'POINTS'],
+      [clock(s.secs), 'TIME'],
+      [s.hints, 'HINTS'],
+      [s.errors, 'ERRORS'],
+    ]
+      .map(
+        ([val, k]) =>
+          '<div><strong>' + val + '</strong><small>' + k + '</small></div>',
+      )
+      .join('') +
+    '</div>'
+  )
+}
+function summary() {
+  let sum = (k) => game.history.reduce((n, s) => n + s[k], 0)
+  return (
+    '<div class="full center"><article class="report">' +
+    tag('Hall 01 &nbsp; / &nbsp; All systems online') +
+    '<h2>Shift complete</h2>' +
+    stats({
+      score: sum('score'),
+      secs: sum('secs'),
+      hints: sum('hints'),
+      errors: sum('errors'),
+    }) +
+    '<div class="list">' +
+    cases
+      .map((c, i) =>
+        btn(
+          'report' + i,
+          two(i + 1) +
+            ' &nbsp; ' +
+            c.title +
+            '<small>' +
+            game.history[i].score +
+            ' / 100 ›</small>',
+          'action',
+        ),
+      )
+      .join('') +
+    '</div>' +
+    btn('restart', 'New shift · alternate faults ' + icon('arrow'), 'primary') +
+    '</article></div>'
+  )
+}
+function modal() {
+  let c = cur(),
+    s = state(),
+    body = '',
+    title = ''
+  if (popup === 'guide') {
+    title = 'Field guide'
+    body =
+      '<p>Find each amber alarm, investigate the readings and restore service. This is a training simulation. All equipment and commands are fictional and local.</p>' +
+      line +
+      '<div class="list">' +
+      [
+        ['Move / look', 'WASD · drag or arrows'],
+        ['Toggle mouse-look', 'Tap Ctrl'],
+        ['Inspect a rack', 'Click it or aim + E'],
+        ['Walk automatically', 'Go to rack · M for map'],
+        ['Hint / pause', 'H · P or Esc'],
+      ]
+        .map(([a, b]) => row('<b>' + a + '</b>', key(b)))
+        .join('') +
+      '</div>' +
+      line +
+      '<p>Tap Ctrl in the aisle and move the mouse to look around. Aim at a rack and click or press E. Tap Ctrl again to release the cursor.</p><p>Run the diagnostic tests. Select the part supported by the evidence. Apply the work order, then verify service. The log keeps readings and completed steps. Long operations use simulated time.</p><p>Each incident starts at 100 points. Each new hint costs 5 and a rejected repair costs 10. No time penalty. Progress saves in this browser when local storage is available.</p>' +
+      btn('close', 'Got it ' + icon('check'), 'primary')
+  } else if (popup === 'map') {
+    title = 'Hall 01'
+    body =
+      '<p>Choose a rack to walk there. Amber marks the incident.</p><div class="racks">' +
+      Array.from({ length: 12 }, (_, j) => 11 - j)
+        .map((i) =>
+          [i, i + 12]
+            .map((k) =>
+              btn(
+                'go' + k,
+                nameOf(k) + (k === c.rack ? '  •  ALERT' : ''),
+                k === c.rack ? 'target' : '',
+              ),
+            )
+            .join(
+              '<small>' +
+                (Math.abs(pos.z - (4.125 - i * 0.75)) < 0.376 ? 'YOU' : '│') +
+                '</small>',
+            ),
+        )
+        .join('') +
+      '</div><center><small>ENTRY</small></center>'
+  } else if (popup === 'hint') {
+    title = 'Dispatch'
+    body =
+      '<p>Look for the amber light on ' +
+      nameOf(c.rack) +
+      ', row ' +
+      nameOf(c.rack)[0] +
+      '. Click that cabinet or use automatic navigation. Diagnostic hints are available at the rack.</p>' +
+      btn('navigate', 'Go to rack ' + icon('go'), 'primary')
+  } else if (popup === 'log') {
+    title = 'Service log'
+    body =
+      tag('Initial readings') +
+      c.checks
+        .map(([a, b], i) =>
+          s.reads.includes(i) ? '<pre>' + a + '\n' + b + '</pre>' : '',
+        )
+        .join('') +
+      (s.reads.length === 0 ? '<p>No tests yet.</p>' : '') +
+      tag('Work completed') +
+      '<p>' +
+      s.log.join('<br>') +
+      '</p><small>' +
+      s.errors +
+      ' errors &nbsp; / &nbsp; ' +
+      s.hints +
+      ' hints</small>'
+  } else if (popup === 'restart') {
+    title = 'Start another shift?'
+    body =
+      '<p>This replaces your saved shift and changes rack locations and fault details.</p>' +
+      btn('new', 'Start new shift ' + icon('arrow'), 'primary')
+  } else if (popup.startsWith('report')) {
+    let i = +popup.slice(6)
+    title = cases[i].title
+    body =
+      stats(game.history[i]) +
+      '<p>' +
+      cases[i].lesson +
+      '</p><pre>' +
+      cases[i].success +
+      '</pre>'
+  } else {
+    title = 'Shift paused'
+    body =
+      tools() +
+      line +
+      '<div class="list">' +
+      btn(
+        'quality',
+        'Resolution · ' +
+          (scale === 1 ? 'Native CSS pixels' : scale.toFixed(2) + '×') +
+          '  ↻',
+      ) +
+      btn('dynamic', 'Adaptive resolution · ' + (lowPower ? 'On' : 'Off')) +
+      btn(
+        'sensitivity',
+        'Mouse sensitivity · ' + ['Low', 'Normal', 'High'][sensitivity],
+      ) +
+      btn('fps', 'Frame counter · ' + (showFPS ? 'On' : 'Off')) +
+      btn('guide', 'Field guide') +
+      btn('home', 'Save and exit to title') +
+      btn('restart', 'Restart shift') +
+      '</div>' +
+      btn('close', 'Resume shift ' + icon('arrow'), 'primary')
+  }
+  return (
+    '<div class="full modal"><article>' +
+    row('<h2>' + title + '</h2>', ib('close', 'Close', 'close')) +
+    body +
+    '</article></div>'
+  )
+}
+function render() {
+  if (mode !== 'walk' || popup || trip) releaseLook()
+  dirty = true
+  keys = {}
+  drag = null
+  const previous = ui.querySelector(
+    '.order input:checked,.order input:not([type=radio])',
+  )
+  ui.innerHTML =
+    '<svg style="position:absolute;width:0;height:0"><defs><pattern id="vents" patternUnits="userSpaceOnUse" width="4" height="4"><circle cx="2" cy="2" r="1.25" fill="#8195a5"/></pattern></defs></svg>' +
+    { home: intro, walk: hud, rack: consolePanel, report, summary }[mode]() +
+    (popup ? modal() : '') +
+    (showFPS
+      ? '<small style="position:fixed;bottom:4px;right:6px;background:#041019;padding:3px" id="fps"></small>'
+      : '')
+  if (previous && ui.querySelector('.order')) {
+    const field =
+      previous.type === 'radio'
+        ? ui.querySelector('.order input[value="' + previous.value + '"]')
+        : ui.querySelector('.order input')
+    if (field && field.type === previous.type) {
+      if (field.type === 'radio') field.checked = true
+      else field.value = previous.value
+      if (field.type === 'range')
+        field.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+  }
+  if (popup)
+    for (let layer of ui.children)
+      if (!layer.classList.contains('modal')) layer.inert = true
+  if (params.get('hud') === '0') ui.style.display = 'none'
+}
+function openRack(i) {
+  mode = 'rack'
+  rack = i
+  err = ''
+  hintOpen = false
+  view = state().reads.at(-1) ?? -1
+  pos = {
+    x: 0,
+    y: 1.47,
+    z: 4.125 - (i % 12) * 0.75,
+    yaw: i < 12 ? Math.PI / 2 : -Math.PI / 2,
+    pitch: -0.13,
+  }
+  offset = innerWidth > 780 ? -0.24 : 0
+  trip = null
+  render()
+}
+const angle = (a) => Math.atan2(Math.sin(a), Math.cos(a))
+function travel(i) {
+  popup = ''
+  mode = 'walk'
+  offset = 0
+  let z = 4.125 - (i % 12) * 0.75,
+    dist = Math.hypot(pos.x, pos.z - z)
+  trip = {
+    i,
+    z,
+    start: { ...pos },
+    duration: Math.max(0.42, dist / 3.7 + 0.42),
+    t: 0,
+  }
+  render()
+}
+function walk() {
+  mode = 'walk'
+  trip = null
+  offset = 0
+  popup = ''
+  render()
+}
+function wrong(message) {
+  state().errors++
+  err = message
+  beep(142, 0.26)
+}
+function advance(message) {
+  let s = state()
+  s.log.push(message)
+  s.stage++
+  err = ''
+  hintOpen = false
+  beep(973, 0.18)
+  if (s.stage === cur().steps.length) {
+    s.score = Math.max(0, 100 - s.hints * 5 - s.errors * 10)
+    game.history.push(s)
+    game.state = fresh()
+    game.state.begun = true
+    mode = 'report'
+    setTimeout(() => beep(1318, 0.25), 130)
+  }
+}
+ui.oninput = (e) => {
+  if (e.target.type === 'range')
+    ui.querySelector('output').textContent = workOrder(
+      game.history.length,
+      cur(),
+      game.run,
+    ).display(+e.target.value)
+}
+function action(a) {
+  let c = cur(),
+    s = state()
+  if (a !== 'audio') audioOn()
+  beep()
+  if (a === 'audio') {
+    sound = !sound
+    if (!sound && gain) gain.gain.value = 0
+    else audioOn()
+  } else if (a === 'expand') {
+    ;(document.fullscreenElement
+      ? document.exitFullscreen()
+      : document.documentElement.requestFullscreen()
+    ).catch(() => {})
+    return
+  } else if (a === 'start' || a === 'next') {
+    if (!c) mode = 'summary'
+    else {
+      s.begun = true
+      if (a === 'start') {
+        pos = { ...home }
+        pos.yaw = -0.02
+      }
+      walk()
+    }
+  } else if (a === 'home') {
+    mode = 'home'
+    offset = 0.14
+    pos = { ...home }
+    trip = null
+    popup = ''
+  } else if (a === 'new') {
+    game = newGame(game.run + 1)
+    cases = incidents(game.run)
+    pos = { ...home }
+    state().begun = true
+    walk()
+  } else if (a === 'navigate') travel(c.rack)
+  else if (a.startsWith('go')) travel(+a.slice(2))
+  else if (a === 'close') popup = ''
+  else if (a === 'back') walk()
+  else if (a === 'quality') {
+    scale = scale === 1 ? Math.min(2, Math.max(1.5, devicePixelRatio)) : 1
+    resize()
+  } else if (a === 'dynamic') lowPower = !lowPower
+  else if (a === 'sensitivity') sensitivity = (sensitivity + 1) % 3
+  else if (a === 'fps') showFPS = !showFPS
+  else if (a === 'hint' && mode === 'rack' && rack === c.rack) {
+    if (!hintOpen) {
+      hintOpen = true
+      s.hints = Math.max(1, s.hints)
+    } else if (s.hints < 3) s.hints++
+    else hintOpen = false
+  } else if (a.startsWith('read')) {
+    view = +a.slice(4)
+    if (!s.reads.includes(view)) s.reads.push(view)
+    err = ''
+  } else if (a.startsWith('part')) {
+    if (!c.need.every((i) => s.reads.includes(i)))
+      err =
+        'Collect the required readings first. Unread tests have no check mark.'
+    else if (+a.slice(4) !== c.part) wrong(c.partTip)
+    else
+      advance(
+        c.parts[c.part] +
+          ' identified. ' +
+          [
+            'One live copy remains. Match the capacity and interface of the failed SSD.',
+            '12 active jobs. Two spare nodes can take the load.',
+            'Other member healthy. Preserve connectivity.',
+            'One healthy 800 W module remains. Check the power budget.',
+            'The retry worker continues to generate empty files.',
+            'Inventory and live assignments differ. The rollback slot is empty.',
+          ][game.history.length],
+      )
+  } else if (a === 'apply') {
+    const o = workOrder(game.history.length, c, game.run),
+      input = ui.querySelector(
+        '.order input:checked,.order input:not([type=radio])',
+      )
+    if (!input || input.value === '')
+      err = 'Choose a value before applying this work order.'
+    else if (o.check ? o.check(+input.value) : +input.value === o.correct)
+      advance(c.actions[s.stage - 1][0][1])
+    else wrong(o.fail)
+  } else if (a.startsWith('act')) {
+    let option = c.actions[s.stage - 1][+a.slice(3)]
+    if (a === 'act0') advance(option[1])
+    else wrong(option[1])
+  } else popup = a
+  save()
+  render()
+  if (mode === 'rack' && !popup && (err || hintOpen || a.startsWith('read'))) {
+    let el = ui.querySelector('.console')
+    el.scrollTop = el.scrollHeight
+  }
+}
+ui.onclick = (e) => {
+  let a = e.target.closest('[data-a]')
+  if (a) action(a.dataset.a)
+}
+function pick(x = innerWidth / 2, y = innerHeight / 2) {
+  const pos = camera.position
+  const v = camera.position
+    .clone()
+    .set((2 * x) / innerWidth - 1, 1 - (2 * y) / innerHeight, 0.5)
+    .unproject(camera)
+    .sub(camera.position)
+    .normalize()
+  let t = (Math.sign(v.x) * 1.22 - pos.x) / v.x,
+    z = pos.z + v.z * t,
+    h = pos.y + v.y * t
+  if (!Number.isFinite(t) || t > 6 || Math.abs(z) >= 4.5 || h < 0 || h > 2.3)
+    return -1
+  return (v.x < 0 ? 0 : 12) + Math.floor((4.5 - z) / 0.75)
+}
+const clamp = (n, a, b) => Math.max(a, Math.min(n, b))
+// A Ctrl tap toggles pointer lock. Ignore Ctrl combinations such as zoom or copy.
+function indicateLook() {
+  document.body.classList.toggle('looking', looking)
+  const label = document.getElementById('lookState')
+  if (label) label.textContent = looking ? 'Release cursor' : 'Mouse-look'
+}
+function releaseLook() {
+  ctrlTap = false
+  looking = false
+  softLook = false
+  drag = null
+  if (document.pointerLockElement === canvas) document.exitPointerLock()
+  indicateLook()
+}
+function fallbackLook() {
+  lockPending = false
+  if (looking && document.pointerLockElement !== canvas) softLook = true
+}
+function toggleLook() {
+  if (looking) {
+    releaseLook()
+    return
+  }
+  if (mode !== 'walk' || popup || trip || lockPending) return
+  drag = null
+  looking = true
+  indicateLook()
+  if (!canvas.requestPointerLock) {
+    fallbackLook()
+    return
+  }
+  lockPending = true
+  try {
+    canvas.requestPointerLock()?.catch(fallbackLook)
+  } catch {
+    fallbackLook()
+  }
+}
+document.addEventListener('pointerlockchange', () => {
+  lockPending = false
+  if (document.pointerLockElement === canvas) {
+    softLook = false
+    if (!looking || popup || mode !== 'walk' || trip) releaseLook()
+  } else releaseLook()
+})
+document.addEventListener('pointerlockerror', fallbackLook)
+function rotateView(dx, dy) {
+  const factor = [0.0018, 0.003, 0.0045][sensitivity]
+  pos.yaw -= dx * factor
+  pos.pitch = clamp(pos.pitch - dy * factor, -1.3, 1.3)
+  dirty = true
+}
+document.addEventListener('mousemove', (e) => {
+  if (
+    looking &&
+    (softLook || document.pointerLockElement === canvas) &&
+    mode === 'walk' &&
+    !popup &&
+    !trip
+  )
+    rotateView(e.movementX, e.movementY)
+})
+function inspectAim() {
+  const target = document.querySelector('#prompt')
+  if (target && !target.hidden && !trip) travel(Number(target.dataset.i))
+}
+canvas.onpointerdown = (e) => {
+  if (looking) {
+    if (e.button === 0) inspectAim()
+    return
+  }
+  if (mode !== 'walk' || popup) return
+  trip = null
+  offset = 0
+  drag = { x: e.clientX, y: e.clientY, d: 0 }
+  canvas.setPointerCapture(e.pointerId)
+  audioOn()
+}
+canvas.onpointermove = (e) => {
+  if (!drag) return
+  let dx = e.clientX - drag.x,
+    dy = e.clientY - drag.y
+  drag.x = e.clientX
+  drag.y = e.clientY
+  drag.d += Math.abs(dx) + Math.abs(dy)
+  rotateView(dx, dy)
+}
+canvas.onpointerup = (e) => {
+  if (drag && drag.d < 6) {
+    let i = pick(e.clientX, e.clientY)
+    if (i >= 0) travel(i)
+  }
+  drag = null
+}
+canvas.onpointercancel = () => (drag = null)
+ui.onpointerdown = (e) => {
+  if (e.target.dataset.key) {
+    offset = 0
+    keys[e.target.dataset.key] = true
+    e.target.setPointerCapture(e.pointerId)
+    trip = null
+  }
+}
+ui.onpointerup = ui.onpointercancel = (e) => {
+  if (e.target.dataset.key) keys[e.target.dataset.key] = false
+}
+addEventListener('keydown', (e) => {
+  let k = e.key.toLowerCase()
+  if (k === 'control') {
+    if (!e.repeat)
+      ctrlTap =
+        mode === 'walk' &&
+        !popup &&
+        !trip &&
+        !e.altKey &&
+        !e.metaKey &&
+        !e.shiftKey
+    return
+  }
+  ctrlTap = false
+  if (k === 'escape' && looking) {
+    releaseLook()
+    return
+  }
+  if (!popup && e.target.tagName === 'INPUT' && k === 'enter') {
+    e.preventDefault()
+    action('apply')
+    return
+  }
+  if (e.target.tagName === 'INPUT' && k !== 'escape') return
+  if (e.ctrlKey || e.altKey || e.metaKey || e.repeat) return
+  if (k === 'escape' || k === 'p') {
+    if (popup) action('close')
+    else if (k === 'escape' && mode === 'rack') action('back')
+    else if (['rack', 'walk'].includes(mode)) action('pause')
+    return
+  }
+  if (popup) return
+  if (k === 'h' && (mode === 'walk' || mode === 'rack')) action('hint')
+  if (mode !== 'walk') return
+  if (k === 'e') inspectAim()
+  if (k === 'm') action('map')
+  if (
+    [
+      'a',
+      's',
+      'd',
+      'w',
+      'arrowleft',
+      'arrowright',
+      'arrowup',
+      'arrowdown',
+    ].includes(k)
+  ) {
+    keys[k] = true
+    trip = null
+    offset = 0
+    e.preventDefault()
+  }
+})
+addEventListener('keyup', (e) => {
+  if (e.key === 'Control' && ctrlTap) {
+    ctrlTap = false
+    toggleLook()
+  }
+  keys[e.key.toLowerCase()] = false
+})
+addEventListener(
+  'wheel',
+  () => {
+    ctrlTap = false
+  },
+  { passive: true },
+)
+addEventListener(
+  'pointerdown',
+  () => {
+    ctrlTap = false
+  },
+  true,
+)
+addEventListener('blur', () => {
+  releaseLook()
+  keys = {}
+  drag = null
+  save()
+})
+addEventListener('pagehide', save)
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    save()
+    audio?.suspend()
+    if (!popup && ['walk', 'rack'].includes(mode)) {
+      popup = 'pause'
+      render()
+    }
+  } else {
+    last = 0
+    if (sound) audio?.resume()
+  }
+})
+let stepTime = 0
+function tick(dt) {
+  if (trip) {
+    let { i, z, start, duration } = trip
+    trip.t += dt
+    let n = clamp(trip.t / duration, 0, 1),
+      a = n * n * (3 - 2 * n),
+      b = clamp(1 - (duration - trip.t) / 0.44, 0, 1)
+    pos.x = start.x * (1 - a)
+    pos.z = start.z + (z - start.z) * a
+    let forward =
+      Math.abs(z - start.z) < 0.65 ? start.yaw : z < start.z ? 0 : Math.PI
+    let direction =
+      start.yaw + angle(forward - start.yaw) * Math.min(1, trip.t / 0.32)
+    pos.yaw =
+      direction + angle(((i < 12 ? 1 : -1) * Math.PI) / 2 - direction) * b
+    offset = innerWidth > 780 ? -0.24 * b : 0
+    pos.pitch = start.pitch * (1 - a) - 0.13 * a
+    if (n >= 1) openRack(i)
+    return true
+  }
+  const axis = (a, b) => (keys[a] ? 1 : 0) - (keys[b] ? 1 : 0)
+  let x = axis('d', 'a'),
+    z = axis('s', 'w'),
+    turn = axis('arrowleft', 'arrowright'),
+    tilt = axis('arrowup', 'arrowdown')
+  pos.yaw += turn * dt * 1.9
+  pos.pitch = clamp(pos.pitch + tilt * dt * 1.4, -1.3, 1.3)
+  let l = (dt * 2) / Math.max(1, Math.hypot(x, z)),
+    c = Math.cos(pos.yaw),
+    s = Math.sin(pos.yaw)
+  pos.x = clamp(pos.x + (x * c + z * s) * l, -0.89, 0.89)
+  pos.z = clamp(pos.z + (z * c - x * s) * l, -5.61, 5.61)
+  if (x || z) {
+    stepTime += dt
+    if (stepTime > 0.46) {
+      stepTime = 0
+      beep(94, 0.12, 0.09)
+    }
+  }
+  return x || z || turn || tilt || drag
+}
+function syncPrompt() {
+  let prompt = document.querySelector('#prompt'),
+    pickId = pick()
+  if (prompt) {
+    prompt.hidden = pickId < 0
+    if (pickId >= 0 && prompt.dataset.i !== String(pickId)) {
+      prompt.dataset.i = pickId
+      prompt.innerHTML = key('E') + ' &nbsp; Inspect ' + nameOf(pickId)
+    }
+  }
+}
+function frame(ms) {
+  requestAnimationFrame(frame)
+  let delta = last ? (ms - last) / 1000 : 0
+  last = ms
+  if (document.hidden) return
+  let moving = false
+  if (!popup) {
+    elapsed += delta
+    if (mode === 'walk' || mode === 'rack') state().secs += Math.min(delta, 1)
+    if (mode === 'walk') moving = tick(Math.min(0.1, delta))
+    if (params.has('tour') && mode === 'home') {
+      let t = elapsed * 0.31
+      pos = {
+        x: 0.17 * Math.sin(t),
+        y: 1.46 + 0.07 * Math.cos(t),
+        z: 4.6 - 4.15 * (1 - Math.cos(t)),
+        yaw: -0.19 * Math.sin(t),
+        pitch: -0.085 + 0.035 * Math.sin(2 * t),
+      }
+      offset = 0
+      moving = true
+    }
+  }
+  if (moving || currentScale !== scale) dirty = true
+  if (
+    (dirty || (!popup && ms - lastFrame > (mode === 'walk' ? 80 : 180))) &&
+    !world.busy()
+  ) {
+    let desired =
+      lowPower && moving && mode === 'walk'
+        ? Math.min(scale, Math.max(0.48, Math.min(0.8, 690 / innerWidth)))
+        : scale
+    if (currentScale !== desired) {
+      currentScale = desired
+      world.resize(desired)
+    }
+
+    world.draw(
+      pos,
+      mode === 'home'
+        ? 14
+        : mode === 'report' || mode === 'summary'
+          ? -1
+          : cur()?.rack,
+      elapsed,
+      innerWidth < 640 ? 0 : offset,
+      mode === 'home' ? 18 : Number(cur()?.unit.slice(1)),
+    )
+    if (mode === 'walk' && !trip) syncPrompt()
+    lastFrame = ms
+    dirty = false
+    frames++
+  }
+  if (ms - ft > 750) {
+    fps = Math.round((1000 * frames) / (ms - ft))
+    frames = 0
+    ft = ms
+    let el = document.querySelector('#fps')
+    if (el) el.textContent = fps + ' FPS' + (!moving ? ' · IDLE' : '')
+    let timer = document.querySelector('#timer')
+    if (timer) timer.textContent = clock(state().secs)
+  }
+}
+const presets = {
+  hero: home,
+  wide: { ...home, z: 5.55, pitch: -0.04 },
+  detail: { ...home, z: 2.625, yaw: -1.48 },
+  reverse: { ...home, z: -3.3, yaw: 3.04 },
+  motion: { ...home, x: 0.23, z: 0.45, yaw: 0.25 },
+}
+if (presets[params.get('cam')]) {
+  pos = { ...presets[params.get('cam')] }
+  offset = 0
+}
+render()
+requestAnimationFrame(frame)

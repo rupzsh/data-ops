@@ -1,0 +1,8 @@
+node_modules/
+dist/
+checks/
+frames/
+summary.jpg
+tour.mp4
+.vercel/
+.env*
