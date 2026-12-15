@@ -1,7 +1,8 @@
 import { form, workOrder } from './orders'
 import { unit } from './components'
 import { room, nameOf } from './room'
-import { incidents } from './incidents'
+import { schedule, execute } from './terminal.js'
+import { center, lane, aisle, zones } from './room.js'
 const ui = document.querySelector('#ui'),
   params = new URLSearchParams(location.search)
 const glyphs = {
@@ -72,7 +73,7 @@ let lowPower = world.software,
   showFPS = false,
   storage = true
 try {
-  let saved = JSON.parse(localStorage.getItem('coldAisle.1'))
+  let saved = JSON.parse(localStorage.getItem('dataOps.singleHall.2'))
   if (saved) {
     sensitivity = saved.sensitivity ?? 1
     game = saved.game
@@ -87,14 +88,14 @@ try {
 function save() {
   try {
     localStorage.setItem(
-      'coldAisle.1',
+      'dataOps.singleHall.2',
       JSON.stringify({ game, sound, scale, showFPS, lowPower, sensitivity }),
     )
   } catch {
     storage = false
   }
 }
-let cases = incidents(game.run)
+let cases = schedule(game.run)
 const cur = () => cases[game.history.length],
   state = () => game.state
 let mode = 'home',
@@ -185,15 +186,15 @@ function intro() {
     '</div><section class="title">' +
     tag('Data center simulator') +
     '<h1>DATA<br><span>OPS</span></h1><div class="byline">by <a href="https://x.com/rupzsh" target="_blank" rel="noopener noreferrer">@rupzsh</a><a class="follow" href="https://x.com/rupzsh" target="_blank" rel="noopener noreferrer">Follow on X ↗</a></div><p>' +
-    (count === 6
+    (count === 9
       ? 'Shift complete. Review your incident reports.'
       : started
-        ? 'Incident ' + two(count + 1) + ' of 06 &nbsp; / &nbsp; ' + cur().title
-        : 'Six incidents. One night shift. Keep the data center online.') +
+        ? 'Incident ' + two(count + 1) + ' of 09 &nbsp; / &nbsp; ' + cur().title
+        : 'Nine incidents. Three aisles. One night shift.') +
     '</p><div class="launch">' +
     btn(
       'start',
-      (count === 6
+      (count === 9
         ? 'Shift report'
         : started
           ? 'Resume shift'
@@ -211,7 +212,7 @@ function hud() {
   return (
     '<div class="full hud"><article class="ticket">' +
     row(
-      tag('Incident ' + two(game.history.length + 1) + ' / 06'),
+      tag('Incident ' + two(game.history.length + 1) + ' / 09'),
       '<span class="tag">' + c.priority + '</span>',
     ) +
     '<h2>' +
@@ -221,7 +222,7 @@ function hud() {
     '</p>' +
     line +
     row(
-      '<strong>Rack ' + nameOf(c.rack) + '</strong>',
+      '<strong>' + zones[c.level] + ' · ' + nameOf(c.rack) + '</strong>',
       '<small>' + c.system + ' · ' + c.unit + '</small>',
     ) +
     btn(
@@ -251,7 +252,8 @@ function consolePanel() {
     step = s.stage
   let shell = row(
     tag(
-      'Rack ' +
+      zones[aisle(rack)] +
+        ' / ' +
         nameOf(rack) +
         ' &nbsp; / &nbsp; ' +
         (rack === c.rack ? c.unit : 'Inventory'),
@@ -271,6 +273,30 @@ function consolePanel() {
       btn('navigate', 'Go to affected rack ' + icon('arrow'), 'primary') +
       '</article>'
     )
+  if (c.linux) {
+    const [goal, command, hint] = c.steps[step]
+    return (
+      '<article class="console linux">' +
+      shell +
+      '<h2>' +
+      c.title +
+      '</h2>' +
+      tag('Objective ' + (step + 1) + ' / ' + c.steps.length) +
+      '<p>' +
+      goal +
+      '</p><div class="tty"><pre id="history"></pre><div><label for="cmd">ops@' +
+      c.system +
+      ':~$</label><input id="cmd" spellcheck="false" autocapitalize="off" autocomplete="off" maxlength="120" placeholder="type help"></div></div>' +
+      row(
+        btn('explain', hintOpen ? 'Hide hint' : 'Hint') + btn('back', 'Exit'),
+        btn('send', 'Run ↵', 'primary'),
+      ) +
+      (hintOpen
+        ? '<p>' + hint + '</p>' + btn('fill', 'Use ' + command, 'sample')
+        : '') +
+      '</article>'
+    )
+  }
   let ready = c.need.every((i) => s.reads.includes(i))
   let body =
     shell +
@@ -325,7 +351,7 @@ function consolePanel() {
           ' REQUIRED') +
       '</small>'
   } else {
-    let o = workOrder(game.history.length, c, game.run)
+    let o = workOrder(c.id, c, game.run)
     let a = c.actions[step - 1],
       order = a.map((_, i) => i),
       at = (game.history.length + step + game.run) % a.length
@@ -342,7 +368,7 @@ function consolePanel() {
             .join('') +
           '</div>')
   }
-  body += unit(c, game.history.length, s, ready)
+  body += unit(c, c.id, s, ready)
   if (err) body += '<div role="alert" class="note error">' + err + '</div>'
   if (hintOpen)
     body +=
@@ -376,7 +402,7 @@ function report() {
     s = game.history[n - 1]
   return (
     '<div class="full center"><article class="report">' +
-    tag('Incident ' + two(n) + ' / 06 &nbsp; • &nbsp; Resolved') +
+    tag('Incident ' + two(n) + ' / 09 &nbsp; • &nbsp; Resolved') +
     '<h2>' +
     c.title +
     '</h2><pre>' +
@@ -388,7 +414,7 @@ function report() {
     '</p>' +
     btn(
       'next',
-      (n === 6 ? 'View shift report' : 'Next · ' + cur().title) + icon('arrow'),
+      (n === 9 ? 'View shift report' : 'Next · ' + cur().title) + icon('arrow'),
       'primary',
     ) +
     '</article></div>'
@@ -451,10 +477,11 @@ function modal() {
   if (popup === 'guide') {
     title = 'Field guide'
     body =
-      '<p>Find each amber alarm, investigate the readings and restore service. This is a training simulation. All equipment and commands are fictional and local.</p>' +
+      '<p>Use the open paths at either end of the rows to change aisles. Find each amber alarm, investigate the readings and restore service. This is a training simulation. All equipment and commands are fictional and local.</p>' +
       line +
       '<div class="list">' +
       [
+        ['Linux console', 'Type help · Enter to run'],
         ['Move / look', 'WASD · drag or arrows'],
         ['Toggle mouse-look', 'Tap Ctrl'],
         ['Inspect a rack', 'Click it or aim + E'],
@@ -470,29 +497,42 @@ function modal() {
   } else if (popup === 'map') {
     title = 'Hall 01'
     body =
-      '<p>Choose a rack to walk there. Amber marks the incident.</p><div class="racks">' +
-      Array.from({ length: 12 }, (_, j) => 11 - j)
-        .map((i) =>
-          [i, i + 12]
-            .map((k) =>
-              btn(
-                'go' + k,
-                nameOf(k) + (k === c.rack ? '  •  ALERT' : ''),
-                k === c.rack ? 'target' : '',
-              ),
-            )
-            .join(
-              '<small>' +
-                (Math.abs(pos.z - (4.125 - i * 0.75)) < 0.376 ? 'YOU' : '│') +
-                '</small>',
-            ),
-        )
+      '<p>Walk across either end of the hall or select a rack. Amber marks your ticket.</p><div class="hallmap">' +
+      zones
+        .map((name, j) => {
+          const here = lane(pos.x) === j
+          return (
+            '<section><small>' +
+            name +
+            (here ? ' • YOU' : '') +
+            '</small>' +
+            Array.from({ length: 12 }, (_, k) =>
+              [11 - k + 24 * j, 23 - k + 24 * j]
+                .map((i) =>
+                  btn(
+                    'go' + i,
+                    nameOf(i),
+                    i === c.rack
+                      ? 'target'
+                      : here &&
+                          Math.abs(pos.z - (4.125 - (i % 12) * 0.75)) < 0.376
+                        ? 'here'
+                        : '',
+                  ),
+                )
+                .join(''),
+            ).join('') +
+            '</section>'
+          )
+        })
         .join('') +
       '</div><center><small>ENTRY</small></center>'
   } else if (popup === 'hint') {
     title = 'Dispatch'
     body =
-      '<p>Look for the amber light on ' +
+      '<p>In ' +
+      zones[c.level] +
+      ', look for the amber light on ' +
       nameOf(c.rack) +
       ', row ' +
       nameOf(c.rack)[0] +
@@ -577,6 +617,27 @@ function render() {
     (showFPS
       ? '<small style="position:fixed;bottom:4px;right:6px;background:#041019;padding:3px" id="fps"></small>'
       : '')
+  const cmd = ui.querySelector('#cmd')
+  if (cmd && !popup) {
+    let h = ui.querySelector('#history')
+    h.textContent =
+      'Training shell • Tab completes words. Type help or use Hint.\n' +
+      (state().transcript || []).join('\n')
+    h.scrollTop = h.scrollHeight
+    cmd.value = state().draft || ''
+    cmd.focus({ preventScroll: true })
+    cmd.oninput = () => (state().draft = cmd.value)
+    let history = state().commands || [],
+      index = history.length
+    cmd.onkeydown = (e) => {
+      if (['ArrowUp', 'ArrowDown'].includes(e.key)) {
+        e.preventDefault()
+        index = clamp(index + (e.key === 'ArrowUp' ? -1 : 1), 0, history.length)
+        cmd.value = history[index] || ''
+        state().draft = cmd.value
+      }
+    }
+  }
   if (previous && ui.querySelector('.order')) {
     const field =
       previous.type === 'radio'
@@ -601,10 +662,10 @@ function openRack(i) {
   hintOpen = false
   view = state().reads.at(-1) ?? -1
   pos = {
-    x: 0,
+    x: center(i),
     y: 1.47,
     z: 4.125 - (i % 12) * 0.75,
-    yaw: i < 12 ? Math.PI / 2 : -Math.PI / 2,
+    yaw: i % 24 < 12 ? Math.PI / 2 : -Math.PI / 2,
     pitch: -0.13,
   }
   offset = innerWidth > 780 ? -0.24 : 0
@@ -616,16 +677,30 @@ function travel(i) {
   popup = ''
   mode = 'walk'
   offset = 0
-  let z = 4.125 - (i % 12) * 0.75,
-    dist = Math.hypot(pos.x, pos.z - z)
-  trip = {
-    i,
+  const x = center(i),
+    z = 4.125 - (i % 12) * 0.75
+  const nodes = []
+  if (lane(pos.x) !== aisle(i) || Math.abs(x - pos.x) > 0.91) {
+    const end = Math.abs(pos.z) >= 4.84 ? pos.z : pos.z + z >= 0 ? 5.23 : -5.23
+    if (Math.abs(pos.z) < 4.84) nodes.push([lane(pos.x) * 4.5, end])
+    nodes.push([x, end])
+  }
+  nodes.push([x, z])
+  trip = { i, nodes, t: 0 }
+  segment()
+  render()
+}
+function segment() {
+  const [x, z] = trip.nodes.shift()
+  const d = Math.hypot(pos.x - x, pos.z - z)
+  Object.assign(trip, {
+    x,
     z,
     start: { ...pos },
-    duration: Math.max(0.42, dist / 3.7 + 0.42),
+    duration: Math.max(0.38, d / 4.65 + 0.32),
     t: 0,
-  }
-  render()
+    direction: d < 0.55 ? pos.yaw : Math.atan2(pos.x - x, pos.z - z),
+  })
 }
 function walk() {
   mode = 'walk'
@@ -658,7 +733,7 @@ function advance(message) {
 ui.oninput = (e) => {
   if (e.target.type === 'range')
     ui.querySelector('output').textContent = workOrder(
-      game.history.length,
+      cur().id,
       cur(),
       game.run,
     ).display(+e.target.value)
@@ -668,7 +743,29 @@ function action(a) {
     s = state()
   if (a !== 'audio') audioOn()
   beep()
-  if (a === 'audio') {
+  if (a === 'hint' && mode === 'rack' && c.linux && rack === c.rack)
+    return action('explain')
+  if (a === 'send') {
+    let raw = ui.querySelector('#cmd').value.trim()
+    if (!raw) return
+    s.draft = ''
+    s.commands = [...(s.commands || []), raw].slice(-24)
+    if (raw === 'clear') s.transcript = []
+    else {
+      let [out, pass, fail] = execute(c, s, raw)
+      s.transcript = [...(s.transcript || []), '$ ' + raw, out].slice(-36)
+      if (pass) advance(c.steps[s.stage][0])
+      if (fail) wrong(out)
+    }
+  } else if (a === 'explain') {
+    hintOpen = !hintOpen
+    if (hintOpen && !(s.seen ||= []).includes(s.stage)) {
+      s.seen.push(s.stage)
+      s.hints++
+    }
+  } else if (a === 'fill') {
+    s.draft = c.steps[s.stage][1]
+  } else if (a === 'audio') {
     sound = !sound
     if (!sound && gain) gain.gain.value = 0
     else audioOn()
@@ -684,6 +781,7 @@ function action(a) {
       s.begun = true
       if (a === 'start') {
         pos = { ...home }
+        pos.z = 5.3
         pos.yaw = -0.02
       }
       walk()
@@ -696,8 +794,9 @@ function action(a) {
     popup = ''
   } else if (a === 'new') {
     game = newGame(game.run + 1)
-    cases = incidents(game.run)
+    cases = schedule(game.run)
     pos = { ...home }
+    pos.z = 5.3
     state().begun = true
     walk()
   } else if (a === 'navigate') travel(c.rack)
@@ -736,10 +835,10 @@ function action(a) {
             'One healthy 800 W module remains. Check the power budget.',
             'The retry worker continues to generate empty files.',
             'Inventory and live assignments differ. The rollback slot is empty.',
-          ][game.history.length],
+          ][c.id],
       )
   } else if (a === 'apply') {
-    const o = workOrder(game.history.length, c, game.run),
+    const o = workOrder(c.id, c, game.run),
       input = ui.querySelector(
         '.order input:checked,.order input:not([type=radio])',
       )
@@ -772,12 +871,15 @@ function pick(x = innerWidth / 2, y = innerHeight / 2) {
     .unproject(camera)
     .sub(camera.position)
     .normalize()
-  let t = (Math.sign(v.x) * 1.22 - pos.x) / v.x,
+  if (Math.abs(v.x) < 0.0001) return -1
+  const row = lane(pos.x),
+    mid = 4.5 * row
+  if (Math.abs(pos.x - mid) > 1.16) return -1
+  let t = (mid + Math.sign(v.x) * 1.22 - pos.x) / v.x,
     z = pos.z + v.z * t,
     h = pos.y + v.y * t
-  if (!Number.isFinite(t) || t > 6 || Math.abs(z) >= 4.5 || h < 0 || h > 2.3)
-    return -1
-  return (v.x < 0 ? 0 : 12) + Math.floor((4.5 - z) / 0.75)
+  if (t <= 0 || t > 6 || Math.abs(z) >= 4.5 || h < 0 || h > 2.3) return -1
+  return row * 24 + (v.x < 0 ? 0 : 12) + Math.floor((4.5 - z) / 0.75)
 }
 const clamp = (n, a, b) => Math.max(a, Math.min(n, b))
 // A Ctrl tap toggles pointer lock. Ignore Ctrl combinations such as zoom or copy.
@@ -888,6 +990,18 @@ ui.onpointerup = ui.onpointercancel = (e) => {
 }
 addEventListener('keydown', (e) => {
   let k = e.key.toLowerCase()
+  if (e.target.id === 'cmd' && k === 'tab' && !e.shiftKey && e.target.value) {
+    const parts = cur().steps[state().stage][1].split(' ')
+    let prefix = e.target.value.split(' '),
+      word = prefix.length - 1
+    if (parts[word]?.startsWith(prefix[word])) {
+      e.preventDefault()
+      prefix[word] = parts[word]
+      state().draft = e.target.value =
+        prefix.join(' ') + (word < parts.length - 1 ? ' ' : '')
+    }
+    return
+  }
   if (k === 'control') {
     if (!e.repeat)
       ctrlTap =
@@ -906,7 +1020,7 @@ addEventListener('keydown', (e) => {
   }
   if (!popup && e.target.tagName === 'INPUT' && k === 'enter') {
     e.preventDefault()
-    action('apply')
+    action(e.target.id === 'cmd' ? 'send' : 'apply')
     return
   }
   if (e.target.tagName === 'INPUT' && k !== 'escape') return
@@ -984,22 +1098,24 @@ document.addEventListener('visibilitychange', () => {
 let stepTime = 0
 function tick(dt) {
   if (trip) {
-    let { i, z, start, duration } = trip
+    let { i, x, z, start, duration, direction, nodes } = trip
     trip.t += dt
-    let n = clamp(trip.t / duration, 0, 1),
-      a = n * n * (3 - 2 * n),
-      b = clamp(1 - (duration - trip.t) / 0.44, 0, 1)
-    pos.x = start.x * (1 - a)
+    const n = clamp(trip.t / duration, 0, 1),
+      a = n * n * (3 - 2 * n)
+    const b = nodes.length
+      ? 0
+      : clamp(1 - (duration - trip.t) / Math.min(duration, 0.44), 0, 1)
+    pos.x = start.x + (x - start.x) * a
     pos.z = start.z + (z - start.z) * a
-    let forward =
-      Math.abs(z - start.z) < 0.65 ? start.yaw : z < start.z ? 0 : Math.PI
-    let direction =
-      start.yaw + angle(forward - start.yaw) * Math.min(1, trip.t / 0.32)
-    pos.yaw =
-      direction + angle(((i < 12 ? 1 : -1) * Math.PI) / 2 - direction) * b
+    let yaw =
+      start.yaw + angle(direction - start.yaw) * Math.min(1, trip.t / 0.32)
+    pos.yaw = yaw + angle(((i % 24 < 12 ? 1 : -1) * Math.PI) / 2 - yaw) * b
     offset = innerWidth > 780 ? -0.24 * b : 0
     pos.pitch = start.pitch * (1 - a) - 0.13 * a
-    if (n >= 1) openRack(i)
+    if (n >= 1) {
+      if (nodes.length) segment()
+      else openRack(i)
+    }
     return true
   }
   const axis = (a, b) => (keys[a] ? 1 : 0) - (keys[b] ? 1 : 0)
@@ -1012,8 +1128,19 @@ function tick(dt) {
   let l = (dt * 2) / Math.max(1, Math.hypot(x, z)),
     c = Math.cos(pos.yaw),
     s = Math.sin(pos.yaw)
-  pos.x = clamp(pos.x + (x * c + z * s) * l, -0.89, 0.89)
-  pos.z = clamp(pos.z + (z * c - x * s) * l, -5.61, 5.61)
+  let mid = lane(pos.x) * 4.5,
+    cross = Math.abs(pos.z) >= 4.84
+  pos.x = clamp(
+    pos.x + (x * c + z * s) * l,
+    cross ? -1.87 : mid - 0.89,
+    cross ? 10.87 : mid + 0.89,
+  )
+  const blocked = Math.abs(pos.x - lane(pos.x) * 4.5) > 0.89
+  pos.z = clamp(
+    pos.z + (z * c - x * s) * l,
+    blocked && pos.z > 0 ? 4.84 : -5.61,
+    blocked && pos.z < 0 ? -4.84 : 5.61,
+  )
   if (x || z) {
     stepTime += dt
     if (stepTime > 0.46) {
@@ -1098,6 +1225,7 @@ function frame(ms) {
   }
 }
 const presets = {
+  hall: { ...home, x: -1.55, z: 5.43, yaw: -1.3, pitch: -0.07 },
   hero: home,
   wide: { ...home, z: 5.55, pitch: -0.04 },
   detail: { ...home, z: 2.625, yaw: -1.48 },

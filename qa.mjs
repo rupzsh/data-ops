@@ -8,7 +8,7 @@ const browser = await chromium.launch({
 })
 const page = await browser.newPage({ viewport: { width: 900, height: 620 } })
 const errors = []
-page.on('pageerror', (e) => errors.push(e.message))
+page.on('pageerror', (e) => console.error(e.stack) || errors.push(e.message))
 page.on('console', (m) => console.log(m.text().slice(0, 600)))
 await page.goto(
   'file://' + process.cwd() + '/dist/index.html' + (process.argv[2] || ''),
@@ -17,7 +17,7 @@ async function shot(n) {
   await page.screenshot({ path: n + '.jpg', quality: 92 })
 }
 import { workOrder } from './orders.js'
-import { incidents } from './incidents.js'
+import { schedule } from './terminal.js'
 import assert from 'node:assert/strict'
 const click = async (a) =>
   page
@@ -26,17 +26,47 @@ const click = async (a) =>
     .evaluate((el) => el.click())
 const wait = async (sel) =>
   page.locator(sel).first().waitFor({ timeout: 50000 })
+await shot('home')
 await click('guide')
 await click('close')
 await click('start')
-await page.keyboard.press('m')
+await shot('walk')
+await click('map')
+await shot('map')
+await click('go71')
+await wait('.console')
+assert.match(await page.locator('.console').innerText(), /F-12/)
+await click('back')
+await click('map')
 await click('go0')
 await wait('.console')
 await click('back')
 await click('pause')
 await click('close')
 for (let run = 0; run < 2; run++) {
-  for (let [i, c] of incidents(run).entries()) {
+  for (let c of schedule(run)) {
+    const i = c.id
+    if (c.linux) {
+      await click('navigate')
+      await wait('#cmd')
+      if (!run && !c.level) {
+        await page.fill('#cmd', '<bad>')
+        await page.keyboard.press('Enter')
+        await wait('#history')
+        await shot('rejected')
+      }
+      for (let st of c.steps) {
+        if (!run) {
+          await click('explain')
+          await click('fill')
+          if (!c.level && st === c.steps[1]) await shot('terminal')
+        } else await page.fill('#cmd', st[1])
+        await page.keyboard.press('Enter')
+      }
+      await wait('.report')
+      await click('next')
+      continue
+    }
     await click('navigate')
     await wait('.console')
     await click('part' + c.part)
@@ -90,7 +120,7 @@ for (let run = 0; run < 2; run++) {
     console.log(run, c.title, await page.locator('.score').innerText())
     await click('next')
   }
-  await wait('[data-a=report5]')
+  await wait('[data-a=report8]')
   if (run === 0) {
     await click('restart')
     await click('new')

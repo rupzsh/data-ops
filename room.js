@@ -1,7 +1,11 @@
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 export const nameOf = (i) =>
-  'AB'[Math.floor(i / 12)] + '-' + String((i % 12) + 1).padStart(2, '0')
+  'ABCDEF'[Math.floor(i / 12)] + '-' + String((i % 12) + 1).padStart(2, '0')
+export const aisle = (i) => Math.floor(i / 24)
+export const center = (i) => 4.5 * aisle(i)
+export const lane = (x) => Math.min(2, Math.max(0, Math.round(x / 4.5)))
+export const zones = ['Storage', 'Compute', 'Exchange']
 export function room() {
   const renderer = new T.WebGLRenderer({
     antialias: true,
@@ -181,15 +185,18 @@ export function room() {
         r(rand() * 768, rand() * 2048, 2, 2, '#99ccee0c')
     }),
   )
-  const labels = paint(1024, 1536, (r, l, t) => {
-    for (let i = 0; i < 24; i++) {
-      let x = (i % 4) * 256,
-        y = Math.floor(i / 4) * 256
-      r(x, y, 256, 256, '#d6e2e7')
-      r(x, y, 20, 256, i < 12 ? '#12a1c2' : '#ff9c36')
-      t(nameOf(i), x + 31, y + 184, 108, '#0a1721')
-    }
-  })
+  const tags = zones.map((_, n) =>
+    paint(1024, 1536, (r, l, t) => {
+      for (let i = 0; i < 24; i++) {
+        let x = (i % 4) * 256,
+          y = Math.floor(i / 4) * 256
+        r(x, y, 256, 256, '#d6e2e7')
+        r(x, y, 20, 256, i < 12 ? '#12a1c2' : '#ff9c36')
+        t(nameOf(i + n * 24), x + 31, y + 184, 108, '#0a1721')
+      }
+    }),
+  )
+  const labels = tags[0]
   const lamps = [],
     dots = [],
     tints = []
@@ -329,20 +336,9 @@ export function room() {
     }
   })
   plane(0, 0, 0, 4.5, 12, floor, 0, -Math.PI / 2)
-  box(0, 3.25, 0, 5, 0.06, 12, 0x546877)
+  box(0, 3.25, 0, 4.5, 0.06, 12, 0x546877)
   for (let s of [-1, 1]) {
-    box(s * 2.31, 1.6, 0, 0.13, 3.2, 12, 0x71889a)
     for (let end of [-1, 1]) {
-      let z = end * 5.24
-      box(s * 2.218, 1.1, z, 0.1, 2.2, 1.18, rail)
-      box(s * 2.146, 1.1, z, 0.06, 2.13, 1.12, steel)
-      for (let h of [0.42, 1.86]) {
-        box(s * 2.107, h, z, 0.023, 0.54, 0.97, black)
-        for (let j = 0; j < 14; j++)
-          box(s * 2.083, h - 0.246 + j * 0.037, z, 0.045, 0.014, 0.945, rail)
-      }
-      box(s * 2.097, 1.25, z, 0.05, 0.21, 0.42, black)
-      box(s * 2.064, 1.25, z, 0.02, 0.138, 0.31, 0x33a698)
       box(s * 1.74, 1.14, end * 4.49, 1.04, 2.26, 0.07, 0x172532)
       for (let a of [1.28, 2.19])
         box(s * a, 1.15, end * 4.54, 0.044, 2.18, 0.026, rail)
@@ -387,45 +383,69 @@ export function room() {
     for (let z = -5.4; z < 6; z += 1.2)
       box(s * 1.5, 2.88, z, 0.4, 0.395, 0.035, steel)
   }
-  const wall = paint(2048, 1408, (r, l, t, g) => {
-    l(0, 0, 2048, 1408, ['#536b7c', '#afc2cc', '#849ba8', '#425969'])
-    for (let i = 0; i < 2048; i += 256) r(i, 0, 3, 1408, '#344958')
-    r(0, 1356, 2048, 52, '#203441')
-    r(402, 322, 579, 1086, '#1a2a37')
-    l(426, 350, 531, 1052, ['#68899a', '#3d5867', '#293f54'])
-    r(484, 441, 167, 492, '#182a35')
-    l(494, 453, 147, 469, ['#e5fcff', '#7bafba', '#285467'])
-    for (let i = 0; i < 8; i++) r(495, 471 + i * 55, 145, 5, '#456970')
-    r(419, 1060, 546, 7, '#ffc250')
-    r(853, 887, 60, 139, '#1b2a38')
-    r(792, 923, 102, 17, '#ccdce2')
-    r(477, 1238, 420, 121, '#435665')
-    r(1070, 513, 653, 357, '#122936')
-    t('01', 1103, 792, 315)
-    t('HALL', 1477, 646, 62, '#ffb236')
-    t('DATA', 1477, 721, 62)
-    t('OPS', 1477, 793, 62)
-    r(1096, 925, 115, 151, '#112337')
-    r(1108, 939, 89, 41, '#57ffce')
-    for (let j = 0; j < 12; j++)
-      r(1110 + (j % 3) * 30, 996 + Math.floor(j / 3) * 17, 23, 10, '#8099a1')
-    r(542, 205, 307, 82, '#008068')
-    t('EXIT   →', 571, 266, 62)
-    for (let x of [138, 1810]) {
-      r(x, 480, 119, 753, '#243645')
-      for (let y = 495; y < 1225; y += 22) r(x + 5, y, 109, 10, '#607989')
-    }
-  })
+  const walls = zones.map((_, n) =>
+    paint(2048, 1408, (r, l, t, g) => {
+      l(0, 0, 2048, 1408, ['#536b7c', '#afc2cc', '#849ba8', '#425969'])
+      for (let i = 0; i < 2048; i += 256) r(i, 0, 3, 1408, '#344958')
+      r(0, 1356, 2048, 52, '#203441')
+      r(402, 322, 579, 1086, '#1a2a37')
+      l(426, 350, 531, 1052, ['#68899a', '#3d5867', '#293f54'])
+      r(484, 441, 167, 492, '#182a35')
+      l(494, 453, 147, 469, ['#e5fcff', '#7bafba', '#285467'])
+      for (let i = 0; i < 8; i++) r(495, 471 + i * 55, 145, 5, '#456970')
+      r(419, 1060, 546, 7, '#ffc250')
+      r(853, 887, 60, 139, '#1b2a38')
+      r(792, 923, 102, 17, '#ccdce2')
+      r(477, 1238, 420, 121, '#435665')
+      r(1070, 513, 653, 357, '#122936')
+      t('0' + (n + 1), 1103, 792, 315)
+      t('AISLE', 1477, 646, 62, '#ffb236')
+      t('DATA', 1477, 721, 62)
+      t('OPS', 1477, 793, 62)
+      r(1096, 925, 115, 151, '#112337')
+      r(1108, 939, 89, 41, '#57ffce')
+      for (let j = 0; j < 12; j++)
+        r(1110 + (j % 3) * 30, 996 + Math.floor(j / 3) * 17, 23, 10, '#8099a1')
+      r(542, 205, 307, 82, '#008068')
+      t('EXIT   →', 571, 266, 62)
+      for (let x of [138, 1810]) {
+        r(x, 480, 119, 753, '#243645')
+        for (let y = 495; y < 1225; y += 22) r(x + 5, y, 109, 10, '#607989')
+      }
+    }),
+  )
+  const wall = walls[0]
+  for (const x of [-2.31, 11.31]) {
+    let m = new T.Mesh(
+      new T.BoxGeometry(0.13, 3.25, 12),
+      new T.MeshBasicMaterial({ color: 0x50677a }),
+    )
+    m.position.set(x, 1.6, 0)
+    scene.add(m)
+  }
+  for (let [n, name] of zones.entries()) {
+    const sign = paint(1024, 172, (r, g, t) => {
+      r(0, 0, 1024, 172, '#0b1b2a')
+      r(0, 0, 270, 172, ['#62d6e9', '#ffab4a', '#6ae3b2'][n])
+      t(['A / B', 'C / D', 'E / F'][n], 26, 118, 91, '#0b1b2a')
+      t(name.toUpperCase(), 328, 119, 91)
+    })
+    const material = new T.MeshBasicMaterial({ map: sign })
+    for (let end of [-1, 1])
+      for (let dir of [-1, 1]) {
+        let mesh = new T.Mesh(new T.PlaneGeometry(1.84, 0.31), material)
+        mesh.position.set(n * 4.5, 2.54, end * 3.74 + dir * 0.015)
+        mesh.rotation.y = dir > 0 ? 0 : Math.PI
+        scene.add(mesh)
+      }
+  }
   for (let s of [-1, 1])
-    plane(0, 1.61, s * 6, 4.68, 3.23, wall, s === 1 ? Math.PI : 0)
-  const luminous = new T.MeshBasicMaterial({ color: 0xefffff, fog: false })
+    plane(0, 1.61, s * 6, 4.5, 3.23, wall, s === 1 ? Math.PI : 0)
   for (let z = -5.4; z < 6; z += 1.8) {
     box(0, 3.07, z, 0.446, 0.15, 1.52, black)
     box(0, 3, z, 0.429, 0.033, 1.49, steel)
     for (let s of [-1, 1]) {
-      let m = new T.Mesh(new T.BoxGeometry(0.161, 0.02, 1.4), luminous)
-      m.position.set(s * 0.097, 2.976, z)
-      scene.add(m)
+      box(s * 0.097, 2.976, z, 0.161, 0.02, 1.4, 0xffffff)
     }
   }
   for (let [mat, parts] of groups) {
@@ -436,7 +456,7 @@ export function room() {
         'varying vec3 site;\n' +
         shader.vertexShader.replace(
           '#include <begin_vertex>',
-          '#include <begin_vertex>\nsite=position;',
+          '#include <begin_vertex>\nsite=position;\n#ifdef USE_INSTANCING\nsite=(instanceMatrix*vec4(position,1.)).xyz;\n#endif',
         )
       shader.fragmentShader =
         'varying vec3 site;\n' +
@@ -445,7 +465,8 @@ export function room() {
           `
  vec3 P=site;
  float pool=0.5+0.5*cos(P.z*3.49066);
- float wall=abs(P.x);
+ float mid=4.5*clamp(floor(P.x/4.5+.5),0.,2.);
+ float wall=abs(P.x-mid);
  vec3 V=normalize(cameraPosition-P);
  if(P.y<.001){
  float gap=1.23-wall;
@@ -455,7 +476,7 @@ export function room() {
  outgoingLight*=contact*(.54+pool*.35)*mix(.5,1.,edge);
  vec2 reflectPt=P.xz-V.xz*2.98/max(.03,V.y);
  float blur=.035+.028*length(cameraPosition-P);
- float width=1.-smoothstep(.115,.15+blur,abs(reflectPt.x));
+ float width=1.-smoothstep(.115,.15+blur,abs(reflectPt.x-mid));
  float along=1.-smoothstep(5.8,6.5,abs(reflectPt.y));
  outgoingLight+=vec3(.42,.62,.76)*width*along*(.58+.25*cos(reflectPt.y*3.49));
  }else if(wall>1.02 && abs(P.z)<5.96){
@@ -463,13 +484,28 @@ export function room() {
  outgoingLight*=vec3(.68,.83,.97)*(.55+.57*pool)*(.4+.65*smoothstep(.0,1.9,P.y));
  outgoingLight+=vec3(.045,.122,.195)*edge*(.15+.85*pool);
  }else if(abs(P.z)>5.96){
- outgoingLight*=.55+.78*exp(-P.x*P.x*.85)*smoothstep(0.,2.7,P.y);
- }else outgoingLight*=.44+.6*pool;
+ outgoingLight*=.55+.78*exp(-wall*wall*.85)*smoothstep(0.,2.7,P.y);
+ }else if(P.y>2.95&&wall<.19&&P.y<2.99)outgoingLight=vec3(.88,1.,1.);else outgoingLight*=.44+.6*pool;
  #include <opaque_fragment>`,
         )
     }
-    const mesh = new T.Mesh(mergeGeometries(parts), material)
-    scene.add(mesh)
+    const geo = mergeGeometries(parts)
+    if (mat === labels || mat === wall) {
+      const maps = mat === labels ? tags : walls
+      maps.forEach((map, i) => {
+        const m = material.clone()
+        m.map = map
+        m.onBeforeCompile = material.onBeforeCompile
+        const mesh = new T.Mesh(geo, m)
+        mesh.position.x = i * 4.5
+        scene.add(mesh)
+      })
+    } else {
+      const mesh = new T.InstancedMesh(geo, material, 3)
+      for (let n = 0; n < 3; n++)
+        mesh.setMatrixAt(n, new T.Matrix4().makeTranslation(n * 4.5, 0, 0))
+      scene.add(mesh)
+    }
     parts.forEach((g) => g.dispose())
   }
   groups.clear()
@@ -497,7 +533,7 @@ export function room() {
     return m
   }
   for (let z = -5.4; z < 6; z += 1.8)
-    halo(0, 2.93, z, 2.35, 0.88, 0x97e3ff, 0.35)
+    for (let x of [0, 4.5, 9]) halo(x, 2.93, z, 2.35, 0.88, 0x97e3ff, 0.35)
   for (let i = 0; i < 24; i++) {
     let s = i < 12 ? -1 : 1,
       z = 4.125 - (i % 12) * 0.75
@@ -537,7 +573,11 @@ export function room() {
       fragmentShader: `varying vec3 tint; void main(){float d=length(gl_PointCoord-.5);gl_FragColor=vec4(tint,exp(-d*8.)+1.-smoothstep(.08,.16,d));}`,
     }),
   )
-  scene.add(leds)
+  for (let x of [0, 4.5, 9]) {
+    let copy = leds.clone()
+    copy.position.x = x
+    scene.add(copy)
+  }
   function resize(scale) {
     renderer.setPixelRatio(scale)
     renderer.setSize(innerWidth, innerHeight)
@@ -548,14 +588,14 @@ export function room() {
   function draw(pos, target, time, offset = 0, unit = 18) {
     alarm.visible = flare.visible = target >= 0
     if (target >= 0) {
-      let s = target < 12 ? -1 : 1
+      let s = target % 24 < 12 ? -1 : 1
       alarm.position.set(
-        s * 1.165,
+        center(target) + s * 1.165,
         0.17 + unit * 0.045,
         4.125 - (target % 12) * 0.75 + s * 0.242,
       )
       flare.position.copy(alarm.position)
-      flare.position.x = s * 1.12
+      flare.position.x = center(target) + s * 1.12
       flare.material.opacity = 0.92 + 0.47 * Math.sin(time * 5)
     }
     camera.position.set(pos.x, pos.y, pos.z)
@@ -569,7 +609,12 @@ export function room() {
       innerHeight,
     )
     lamps.forEach(([m, h], i) => {
-      m.visible = h.visible = i === target
+      m.visible = h.visible = i === target % 24
+      if (m.visible) {
+        let s = i < 12 ? -1 : 1
+        m.position.x = center(target) + s * 1.139
+        h.position.x = center(target) + s * 1.09
+      }
       h.material.opacity = 1.3 + 0.6 * Math.sin(time * 5)
     })
     leds.material.uniforms.time.value = time
