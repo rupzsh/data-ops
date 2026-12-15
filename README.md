@@ -16,6 +16,8 @@ Have you solved a tricky outage? [Propose a fictional incident](https://github.c
 
 [Play online](https://rupzsh.dev/data-ops) or build locally and open `dist/index.html` in a modern WebGL 2 browser with hardware acceleration. The game runs offline. The optional Follow on X link opens https://x.com/rupzsh in a new tab. For the best experience, use a keyboard, mouse and a landscape screen. The browser may pause audio until the first click.
 
+On phones, use the left joystick to move and swipe the room to look around. Aim at a rack and tap the amber button showing its ID. The map and hint buttons are beside the pause button.
+
 Walk across either end of the rows to switch between Storage, Compute and Exchange.
 
 1. Choose **Start shift** and find the cabinet with the amber lamp. Click it, use the map, or choose **Go to rack**.
@@ -25,7 +27,7 @@ Walk across either end of the rows to switch between Storage, Compute and Exchan
 
 | Input | Action |
 |---|---|
-| WASD or touch arrows | Move |
+| WASD or joystick | Move |
 | Tap Ctrl | Toggle mouse-look. Move the mouse freely, then tap Ctrl again to release the cursor. |
 | Drag or arrow keys | Look around without pointer lock |
 | E or click a rack | Inspect |
@@ -50,6 +52,7 @@ npm run build
 node logic.mjs
 npx playwright install chromium --only-shell
 npm test
+node phone-test.mjs
 npm run capture
 ```
 

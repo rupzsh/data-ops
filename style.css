@@ -1060,3 +1060,122 @@ pre,
     min-width: 160px;
   }
 }
+
+.phone-controls {
+  --pad: clamp(98px, 30vmin, 134px);
+  --edge: max(20px, env(safe-area-inset-bottom));
+}
+.phone-controls > * {
+  position: absolute;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+}
+#stick {
+  pointer-events: auto;
+  width: var(--pad);
+  aspect-ratio: 1;
+  bottom: var(--edge);
+  left: max(22px, env(safe-area-inset-left));
+  border-radius: 50%;
+  background: radial-gradient(circle, #13273660, #06101cb8);
+  border: 1.5px solid #d4ecff80;
+  box-shadow:
+    0 3px 18px #0004,
+    inset 0 0 0 5px #09162166;
+  display: grid;
+  place-items: center;
+}
+#stick:before {
+  content: '';
+  position: absolute;
+  inset: 7%;
+  border-radius: 50%;
+  background: repeating-conic-gradient(
+    from -3deg,
+    #d8ebf7bf 0 6deg,
+    transparent 6deg 90deg
+  );
+  mask: radial-gradient(circle closest-side, transparent 87%, black 88%);
+}
+#stick i {
+  width: 40%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  transform: translate(var(--dx, 0px), var(--dy, 0px));
+  background: radial-gradient(circle at 42% 32%, #556e82, #223645 82%);
+  border: 2px solid #def3ffce;
+  box-shadow: 0 3px 10px #0009;
+}
+#stick:active i {
+  border-color: var(--a);
+}
+#inspect {
+  right: max(26px, env(safe-area-inset-right));
+  bottom: calc(var(--edge) + var(--pad) * 0.1);
+  border-radius: 50%;
+  width: clamp(84px, 23vmin, 104px);
+  aspect-ratio: 1;
+  background: var(--a);
+  border: 2px solid #ffd199;
+  box-shadow:
+    0 0 0 5px #09162470,
+    0 4px 14px #0007;
+  flex-direction: column;
+  gap: 5px;
+  padding: 0;
+  color: #0a1723;
+  font-size: 16px;
+  opacity: 1;
+}
+#inspect:disabled {
+  color: #d6e3ef;
+  background: #0a1929cf;
+  border-color: #c1d9ea70;
+}
+#inspect svg {
+  width: 27px;
+  height: 27px;
+}
+#inspect:active:enabled {
+  transform: scale(0.94);
+}
+.reticle.aimed {
+  background: var(--a);
+  box-shadow: 0 0 0 4px #ff9d3855;
+}
+.phone-controls .quick {
+  display: flex;
+  top: 66px;
+  right: 12px;
+  gap: 9px;
+  flex-direction: column;
+}
+.phone-controls .quick button,
+.phone .right button {
+  background: #081421e8;
+  width: 44px;
+  height: 44px;
+}
+@media (orientation: landscape) {
+  .phone-controls .quick {
+    flex-direction: row;
+    top: 12px;
+    right: 65px;
+  }
+  .phone .ticket {
+    width: min(270px, 45vw);
+  }
+}
+@media (max-height: 370px) {
+  .phone .ticket {
+    padding: 8px 11px;
+  }
+  .phone .ticket h2 {
+    margin: 4px 0;
+  }
+  .phone .ticket .primary {
+    margin-top: 6px;
+    padding: 8px 10px;
+  }
+}

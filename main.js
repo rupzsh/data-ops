@@ -5,7 +5,12 @@ import { schedule, execute } from './terminal.js'
 import { center, lane, aisle, zones } from './room.js'
 const ui = document.querySelector('#ui'),
   params = new URLSearchParams(location.search)
+const phone = !!window.matchMedia?.(
+  '(pointer: coarse) and (max-width: 600px), (pointer: coarse) and (max-height: 600px)',
+).matches
+const stick = { id: null, x: 0, z: 0 }
 const glyphs = {
+  rack: 'M4 3H20V10H4Z M4 14H20V21H4Z M7 6.5H8 M7 17.5H8 M13 6.5H17 M13 17.5H17',
   logo: 'M3 6L12 2 21 6 12 10Z M3 12L12 16 21 12 M3 18L12 22 21 18',
   arrow: 'M3 12H21 M14 5L21 12 14 19',
   close: 'M6 6L18 18 M6 18L18 6',
@@ -207,10 +212,22 @@ function intro() {
     '</small><i class="stripes"></i></div></footer></div>'
   )
 }
+function phoneControls() {
+  return (
+    '<div class="phone-controls"><div id="stick" aria-label="Movement joystick"><i></i></div><button id="inspect" disabled>' +
+    icon('rack') +
+    '<span>Inspect</span></button><div class="quick">' +
+    ib('map', 'Map') +
+    ib('hint', 'Hint') +
+    '</div></div>'
+  )
+}
 function hud() {
   let c = cur()
   return (
-    '<div class="full hud"><article class="ticket">' +
+    '<div class="full hud' +
+    (phone ? ' phone' : '') +
+    '"><article class="ticket">' +
     row(
       tag('Incident ' + two(game.history.length + 1) + ' / 09'),
       '<span class="tag">' + c.priority + '</span>',
@@ -234,16 +251,20 @@ function hud() {
     ) +
     '</article><div class="tools right"><div class="mono"><i class="dot"></i>HALL 01 &nbsp; <span id="timer">00:00</span></div>' +
     ib('pause', 'Pause shift') +
-    '</div><i class="reticle"></i><div id="prompt" class="prompt" hidden></div><div class="dock"><span>' +
-    key('WASD') +
-    ' Move</span><span>' +
-    key('Ctrl') +
-    ' <b id="lookState">Mouse-look</b></span><span>' +
-    key('E') +
-    ' Inspect</span>' +
-    btn('map', key('M') + 'Map') +
-    btn('hint', key('H') + 'Hint') +
-    '</div><div class="touch"><i></i><button data-key="w">↑</button><i></i><button data-key="a">←</button><button data-key="s">↓</button><button data-key="d">→</button></div></div>'
+    '</div><i class="reticle"></i>' +
+    (phone
+      ? phoneControls()
+      : '<div id="prompt" class="prompt" hidden></div><div class="dock"><span>' +
+        key('WASD') +
+        ' Move</span><span>' +
+        key('Ctrl') +
+        ' <b id="lookState">Mouse-look</b></span><span>' +
+        key('E') +
+        ' Inspect</span>' +
+        btn('map', key('M') + 'Map') +
+        btn('hint', key('H') + 'Hint') +
+        '</div><div class="touch"><i></i><button data-key="w">↑</button><i></i><button data-key="a">←</button><button data-key="s">↓</button><button data-key="d">→</button></div>') +
+    '</div>'
   )
 }
 function consolePanel() {
@@ -480,19 +501,30 @@ function modal() {
       '<p>Use the open paths at either end of the rows to change aisles. Find each amber alarm, investigate the readings and restore service. This is a training simulation. All equipment and commands are fictional and local.</p>' +
       line +
       '<div class="list">' +
-      [
-        ['Linux console', 'Type help · Enter to run'],
-        ['Move / look', 'WASD · drag or arrows'],
-        ['Toggle mouse-look', 'Tap Ctrl'],
-        ['Inspect a rack', 'Click it or aim + E'],
-        ['Walk automatically', 'Go to rack · M for map'],
-        ['Hint / pause', 'H · P or Esc'],
-      ]
-        .map(([a, b]) => row('<b>' + a + '</b>', key(b)))
+      (phone
+        ? [
+            ['Move', 'Left joystick'],
+            ['Look around', 'Swipe the room'],
+            ['Inspect', 'Aim and tap Inspect'],
+            ['Linux console', 'Type help or tap Hint'],
+          ]
+        : [
+            ['Linux console', 'Type help · Enter to run'],
+            ['Move / look', 'WASD · drag or arrows'],
+            ['Toggle mouse-look', 'Tap Ctrl'],
+            ['Inspect a rack', 'Click it or aim + E'],
+            ['Walk automatically', 'Go to rack · M for map'],
+            ['Hint / pause', 'H · P or Esc'],
+          ]
+      )
+        .map(([a, b]) => row('<b>' + a + '</b>', phone ? b : key(b)))
         .join('') +
       '</div>' +
       line +
-      '<p>Tap Ctrl in the aisle and move the mouse to look around. Aim at a rack and click or press E. Tap Ctrl again to release the cursor.</p><p>Run the diagnostic tests. Select the part supported by the evidence. Apply the work order, then verify service. The log keeps readings and completed steps. Long operations use simulated time.</p><p>Each incident starts at 100 points. Each new hint costs 5 and a rejected repair costs 10. No time penalty. Progress saves in this browser when local storage is available.</p>' +
+      (phone
+        ? ''
+        : '<p>Tap Ctrl in the aisle and move the mouse to look around. Aim at a rack and click or press E. Tap Ctrl again to release the cursor.</p>') +
+      '<p>Run the diagnostic tests. Select the part supported by the evidence. Apply the work order, then verify service. The log keeps readings and completed steps. Long operations use simulated time.</p><p>Each incident starts at 100 points. Each new hint costs 5 and a rejected repair costs 10. No time penalty. Progress saves in this browser when local storage is available.</p>' +
       btn('close', 'Got it ' + icon('check'), 'primary')
   } else if (popup === 'map') {
     title = 'Hall 01'
@@ -536,7 +568,9 @@ function modal() {
       nameOf(c.rack) +
       ', row ' +
       nameOf(c.rack)[0] +
-      '. Click that cabinet or use automatic navigation. Diagnostic hints are available at the rack.</p>' +
+      '. ' +
+      (phone ? 'Tap' : 'Click') +
+      ' that cabinet or use automatic navigation. Diagnostic hints are available at the rack.</p>' +
       btn('navigate', 'Go to rack ' + icon('go'), 'primary')
   } else if (popup === 'log') {
     title = 'Service log'
@@ -586,7 +620,8 @@ function modal() {
       btn('dynamic', 'Adaptive resolution · ' + (lowPower ? 'On' : 'Off')) +
       btn(
         'sensitivity',
-        'Mouse sensitivity · ' + ['Low', 'Normal', 'High'][sensitivity],
+        (phone ? 'Swipe sensitivity · ' : 'Mouse sensitivity · ') +
+          ['Low', 'Normal', 'High'][sensitivity],
       ) +
       btn('fps', 'Frame counter · ' + (showFPS ? 'On' : 'Off')) +
       btn('guide', 'Field guide') +
@@ -607,6 +642,7 @@ function render() {
   dirty = true
   keys = {}
   drag = null
+  resetStick()
   const previous = ui.querySelector(
     '.order input:checked,.order input:not([type=radio])',
   )
@@ -617,11 +653,50 @@ function render() {
     (showFPS
       ? '<small style="position:fixed;bottom:4px;right:6px;background:#041019;padding:3px" id="fps"></small>'
       : '')
+  if (phone && mode === 'walk' && !popup) {
+    const button = ui.querySelector('#inspect')
+    const inspect = () => {
+      if (!trip && !button.disabled) travel(Number(button.dataset.i))
+    }
+    button.onclick = inspect
+    // Secondary touches may never generate a click while the other thumb is moving.
+    button.onpointerup = (e) => {
+      if (e.isPrimary || e.pointerType !== 'touch') return
+      if (button.contains(document.elementFromPoint(e.clientX, e.clientY)))
+        inspect()
+    }
+    const base = ui.querySelector('#stick')
+    base.onpointerdown = (e) => {
+      if (stick.id !== null) return
+      e.preventDefault()
+      cancelRoute()
+      audioOn()
+      const r = base.getBoundingClientRect()
+      Object.assign(stick, {
+        id: e.pointerId,
+        base,
+        cx: r.left + r.width / 2,
+        cy: r.top + r.height / 2,
+        r: r.width * 0.33,
+      })
+      base.setPointerCapture(e.pointerId)
+      moveStick(e)
+    }
+    base.onpointermove = moveStick
+    base.onpointerup =
+      base.onpointercancel =
+      base.onlostpointercapture =
+        (e) => {
+          if (stick.id === e.pointerId) resetStick()
+        }
+  }
   const cmd = ui.querySelector('#cmd')
   if (cmd && !popup) {
     let h = ui.querySelector('#history')
     h.textContent =
-      'Training shell • Tab completes words. Type help or use Hint.\n' +
+      (phone
+        ? 'Training shell • Type help or tap Hint.\n'
+        : 'Training shell • Tab completes words. Type help or use Hint.\n') +
       (state().transcript || []).join('\n')
     h.scrollTop = h.scrollHeight
     cmd.value = state().draft || ''
@@ -881,6 +956,38 @@ function pick(x = innerWidth / 2, y = innerHeight / 2) {
   if (t <= 0 || t > 6 || Math.abs(z) >= 4.5 || h < 0 || h > 2.3) return -1
   return row * 24 + (v.x < 0 ? 0 : 12) + Math.floor((4.5 - z) / 0.75)
 }
+function cancelRoute() {
+  if (trip && phone) {
+    ui.querySelector('[data-a=navigate]').innerHTML =
+      icon('go') + 'Go to rack ' + nameOf(cur().rack) + icon('arrow')
+  }
+  trip = null
+  offset = 0
+}
+function resetStick() {
+  stick.base?.style.removeProperty('--dx')
+  stick.base?.style.removeProperty('--dy')
+  Object.assign(stick, { id: null, base: null, x: 0, z: 0 })
+}
+function moveStick(e) {
+  if (e.pointerId !== stick.id) return
+  const dx = e.clientX - stick.cx,
+    dy = e.clientY - stick.cy
+  const length = Math.hypot(dx, dy) || 0.001
+  const distance = Math.min(length / stick.r, 1)
+  const speed = Math.max(0, (distance - 0.12) / 0.88)
+  stick.x = (dx / length) * speed
+  stick.z = (dy / length) * speed
+  stick.base.style.setProperty(
+    '--dx',
+    (dx / length) * distance * stick.r + 'px',
+  )
+  stick.base.style.setProperty(
+    '--dy',
+    (dy / length) * distance * stick.r + 'px',
+  )
+}
+addEventListener('resize', resetStick)
 const clamp = (n, a, b) => Math.max(a, Math.min(n, b))
 // A Ctrl tap toggles pointer lock. Ignore Ctrl combinations such as zoom or copy.
 function indicateLook() {
@@ -954,29 +1061,33 @@ canvas.onpointerdown = (e) => {
     return
   }
   if (mode !== 'walk' || popup) return
-  trip = null
-  offset = 0
-  drag = { x: e.clientX, y: e.clientY, d: 0 }
+  if (drag) return
+  cancelRoute()
+  drag = { id: e.pointerId, x: e.clientX, y: e.clientY, d: 0 }
   canvas.setPointerCapture(e.pointerId)
   audioOn()
 }
 canvas.onpointermove = (e) => {
-  if (!drag) return
+  if (!drag || drag.id !== e.pointerId) return
   let dx = e.clientX - drag.x,
     dy = e.clientY - drag.y
   drag.x = e.clientX
   drag.y = e.clientY
   drag.d += Math.abs(dx) + Math.abs(dy)
-  rotateView(dx, dy)
+  const gain = phone ? 2 : 1
+  rotateView(dx * gain, dy * gain)
 }
 canvas.onpointerup = (e) => {
-  if (drag && drag.d < 6) {
+  if (drag?.id !== e.pointerId) return
+  if (drag.d < 6) {
     let i = pick(e.clientX, e.clientY)
     if (i >= 0) travel(i)
   }
   drag = null
 }
-canvas.onpointercancel = () => (drag = null)
+canvas.onpointercancel = canvas.onlostpointercapture = (e) => {
+  if (drag?.id === e.pointerId) drag = null
+}
 ui.onpointerdown = (e) => {
   if (e.target.dataset.key) {
     offset = 0
@@ -1076,6 +1187,7 @@ addEventListener(
   true,
 )
 addEventListener('blur', () => {
+  resetStick()
   releaseLook()
   keys = {}
   drag = null
@@ -1119,8 +1231,8 @@ function tick(dt) {
     return true
   }
   const axis = (a, b) => (keys[a] ? 1 : 0) - (keys[b] ? 1 : 0)
-  let x = axis('d', 'a'),
-    z = axis('s', 'w'),
+  let x = axis('d', 'a') + stick.x,
+    z = axis('s', 'w') + stick.z,
     turn = axis('arrowleft', 'arrowright'),
     tilt = axis('arrowup', 'arrowdown')
   pos.yaw += turn * dt * 1.9
@@ -1153,6 +1265,21 @@ function tick(dt) {
 function syncPrompt() {
   let prompt = document.querySelector('#prompt'),
     pickId = pick()
+  if (phone) {
+    const b = ui.querySelector('#inspect')
+    if (b && b.dataset.i !== String(pickId)) {
+      b.dataset.i = pickId
+      b.disabled = pickId < 0
+      b.querySelector('span').textContent =
+        pickId < 0 ? 'Inspect' : nameOf(pickId)
+      b.setAttribute(
+        'aria-label',
+        pickId < 0 ? 'Inspect' : 'Inspect ' + nameOf(pickId),
+      )
+      ui.querySelector('.reticle').classList.toggle('aimed', pickId >= 0)
+    }
+    return
+  }
   if (prompt) {
     prompt.hidden = pickId < 0
     if (pickId >= 0 && prompt.dataset.i !== String(pickId)) {
